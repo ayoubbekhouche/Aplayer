@@ -19,12 +19,15 @@ jobs:
           cache: true
       - name: Generate Android platform
         run: |
-          cp lib/main.dart /tmp/main.dart
+          cp -r lib /tmp/aplayer_lib
           cp pubspec.yaml /tmp/pubspec.yaml
+          cp README.md /tmp/README.md
           flutter create --platforms=android --org com.aplayer --project-name aplayer .
-          cp /tmp/main.dart lib/main.dart
+          rm -rf lib test
+          cp -r /tmp/aplayer_lib lib
           cp /tmp/pubspec.yaml pubspec.yaml
-          rm -rf test
+          cp /tmp/README.md README.md
+          rm -f analysis_options.yaml
       - name: Apply Android config
         run: |
           python3 tools/patch_android.py
@@ -40,8 +43,9 @@ jobs:
           mkdir -p $HOME/.android
           cp native/debug.keystore $HOME/.android/debug.keystore
       - name: Build APK
-        run: flutter build apk --release --build-name=1.2.0 --build-number=$(( $(date +%s) / 60 ))
+        run: flutter build apk --release --build-name=1.3.0 --build-number=$(( $(date +%s) / 60 ))
       - uses: actions/upload-artifact@v4
         with:
           name: Aplayer-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error

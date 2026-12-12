@@ -1,11 +1,10 @@
-Ayoub Player - Selective Liquid Glass update
+Aplayer - Red Glass performance notes
 
-Changes:
-- Kept the Liquid Glass effect only on the main category tabs and bottom navigation bar.
-- Removed per-item BackdropFilter blur from song cards and artist cards.
-- Song and artist cards now use lightweight solid/translucent fills and simple borders.
-- Kept the draggable navigation indicator and fast interactive scrollbar.
-- Audio playback logic and downloader code were not intentionally changed.
-
-Build/test note:
-Flutter/Dart SDK was not available in the editing environment, so APK compilation and runtime testing were not performed.
+- No BackdropFilter / ImageFilter.blur anywhere in the app.
+  Glass = translucent red gradient + 1px bright rim + single soft shadow.
+- Song and artist lists: fixed itemExtent (94 / 86) + cacheExtent ~5 rows,
+  so scrolling does not measure or build off-screen rows.
+- Artwork decoded with cacheWidth = 2x display size.
+- Background glow is a static radial gradient (no blur, no animation).
+- The only continuous animation is the 4-bar equaliser on the playing row,
+  and it stops when playback is paused.

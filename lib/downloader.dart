@@ -270,7 +270,7 @@ class _AplayerDownloaderSheetState extends State<AplayerDownloaderSheet> {
             const SizedBox(height: 18),
             Row(children: [
               Container(width: 46, height: 46,
-                decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF4B5BFF), Color(0xFF7A4DF5)]), borderRadius: BorderRadius.circular(15)),
+                decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFFF3355), Color(0xFF8F0E24)]), borderRadius: BorderRadius.circular(15)),
                 child: const Icon(Icons.downloading_rounded, color: Colors.white, size: 26)),
               const SizedBox(width: 12),
               const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -320,7 +320,7 @@ class _AplayerDownloaderSheetState extends State<AplayerDownloaderSheet> {
                 Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(
                   color: cs.surfaceContainerHighest.withOpacity(.45), borderRadius: BorderRadius.circular(14)),
                   child: Row(children: [
-                    const Icon(Icons.ondemand_video_rounded, color: Color(0xFF6554F0), size: 28),
+                    const Icon(Icons.ondemand_video_rounded, color: Color(0xFFE0233C), size: 28),
                     const SizedBox(width: 10),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text((_video!['title'] as String?) ?? 'فيديو YouTube', maxLines: 2, overflow: TextOverflow.ellipsis,
@@ -337,7 +337,7 @@ class _AplayerDownloaderSheetState extends State<AplayerDownloaderSheet> {
               onPressed: _starting ? null : _start,
               icon: _starting ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.download_rounded),
               label: Text(_starting ? 'جارٍ بدء التنزيل...' : 'تنزيل'),
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF5548E8), minimumSize: const Size.fromHeight(48),
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFD81F36), minimumSize: const Size.fromHeight(48),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
             ),
             if (_message != null) ...[const SizedBox(height: 10), Text(_message!, style: TextStyle(fontSize: 12, color: cs.secondary))],
