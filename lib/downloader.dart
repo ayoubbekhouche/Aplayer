@@ -237,7 +237,7 @@ class _AplayerDownloaderSheetState extends State<AplayerDownloaderSheet> {
 
   Widget _serverSettings(ColorScheme cs) => Container(
     padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(color: cs.surfaceContainerHighest.withOpacity(.45), borderRadius: BorderRadius.circular(16)),
+    decoration: BoxDecoration(color: cs.surfaceContainerHighest.withValues(alpha: .45), borderRadius: BorderRadius.circular(16)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Text('إعداد خادم YouTube', style: TextStyle(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
@@ -270,8 +270,8 @@ class _AplayerDownloaderSheetState extends State<AplayerDownloaderSheet> {
             const SizedBox(height: 18),
             Row(children: [
               Container(width: 46, height: 46,
-                decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFFFF3355), Color(0xFF8F0E24)]), borderRadius: BorderRadius.circular(15)),
-                child: const Icon(Icons.downloading_rounded, color: Colors.white, size: 26)),
+                decoration: BoxDecoration(gradient: LinearGradient(colors: [cs.primary, cs.secondary]), borderRadius: BorderRadius.circular(15)),
+                child: Icon(Icons.downloading_rounded, color: cs.onPrimary, size: 26)),
               const SizedBox(width: 12),
               const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Aplayer Downloader', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
@@ -318,9 +318,9 @@ class _AplayerDownloaderSheetState extends State<AplayerDownloaderSheet> {
               if (_video != null) ...[
                 const SizedBox(height: 8),
                 Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withOpacity(.45), borderRadius: BorderRadius.circular(14)),
+                  color: cs.surfaceContainerHighest.withValues(alpha: .45), borderRadius: BorderRadius.circular(14)),
                   child: Row(children: [
-                    const Icon(Icons.ondemand_video_rounded, color: Color(0xFFE0233C), size: 28),
+                    Icon(Icons.ondemand_video_rounded, color: cs.primary, size: 28),
                     const SizedBox(width: 10),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text((_video!['title'] as String?) ?? 'فيديو YouTube', maxLines: 2, overflow: TextOverflow.ellipsis,
@@ -337,7 +337,7 @@ class _AplayerDownloaderSheetState extends State<AplayerDownloaderSheet> {
               onPressed: _starting ? null : _start,
               icon: _starting ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.download_rounded),
               label: Text(_starting ? 'جارٍ بدء التنزيل...' : 'تنزيل'),
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFD81F36), minimumSize: const Size.fromHeight(48),
+              style: FilledButton.styleFrom(backgroundColor: cs.primary, foregroundColor: cs.onPrimary, minimumSize: const Size.fromHeight(48),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
             ),
             if (_message != null) ...[const SizedBox(height: 10), Text(_message!, style: TextStyle(fontSize: 12, color: cs.secondary))],

@@ -110,6 +110,28 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aplayer/media").setMethodCallHandler { call, result ->
             when (call.method) {
+                // Material You colours derived from the wallpaper (Android 12+).
+                // Returns null on older Android so Dart uses its fallback accent.
+                "dynamicColors" -> {
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        fun c(id: Int): Long =
+                            resources.getColor(id, theme).toLong() and 0xFFFFFFFFL
+                        result.success(
+                            mapOf(
+                                "primaryDark" to c(android.R.color.system_accent1_200),
+                                "onPrimaryDark" to c(android.R.color.system_accent1_800),
+                                "secondaryDark" to c(android.R.color.system_accent2_200),
+                                "tertiaryDark" to c(android.R.color.system_accent3_200),
+                                "primaryLight" to c(android.R.color.system_accent1_600),
+                                "onPrimaryLight" to c(android.R.color.system_accent1_0),
+                                "secondaryLight" to c(android.R.color.system_accent2_600),
+                                "tertiaryLight" to c(android.R.color.system_accent3_600)
+                            )
+                        )
+                    } else {
+                        result.success(null)
+                    }
+                }
                 "check" -> result.success(granted())
                 "request" -> {
                     if (granted()) result.success(true)

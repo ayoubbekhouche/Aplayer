@@ -13,6 +13,29 @@ import 'downloader.dart';
 
 const MethodChannel _ch = MethodChannel('aplayer/media');
 late PlayerHandler handler;
+
+/// Material You colours derived from the phone wallpaper (Android 12+),
+/// read once at startup through the existing platform channel.
+/// Null on older Android, where [_fallbackAccent] is used instead.
+Map<String, Color>? _dynamicColors;
+const _fallbackAccent = Color(0xFF8AB4F8);
+
+Future<void> _loadDynamicColors() async {
+  try {
+    final raw = await _ch
+        .invokeMapMethod<String, dynamic>('dynamicColors')
+        .timeout(const Duration(seconds: 2));
+    if (raw == null || raw.isEmpty) return;
+    _dynamicColors = {
+      for (final e in raw.entries)
+        if (e.value is num) e.key: Color((e.value as num).toInt()),
+    };
+    if (_dynamicColors!.isEmpty) _dynamicColors = null;
+  } catch (_) {
+    _dynamicColors = null;
+  }
+}
+
 final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.dark);
 
 Future<void> main() async {
@@ -20,6 +43,7 @@ Future<void> main() async {
   final sp = await SharedPreferences.getInstance();
   themeMode.value =
       sp.getBool('light') == true ? ThemeMode.light : ThemeMode.dark;
+  await _loadDynamicColors();
   handler = await AudioService.init(
     builder: () => PlayerHandler(),
     config: const AudioServiceConfig(
@@ -366,17 +390,35 @@ String fmt(Duration d) {
 // ───────────────────────── App ─────────────────────────
 
 ThemeData _theme(Brightness b) {
-  var cs =
-      ColorScheme.fromSeed(seedColor: const Color(0xFFD81F36), brightness: b);
   final dark = b == Brightness.dark;
-  final bg = dark ? const Color(0xFF2A0208) : const Color(0xFFFFF5F6);
-  if (dark) {
-    cs = cs.copyWith(
-      surface: bg,
-      surfaceContainer: const Color(0xFF3D0510),
-      surfaceContainerHigh: const Color(0xFF52101E),
-    );
-  }
+  final dyn = _dynamicColors;
+  final accent = dyn?[dark ? 'primaryDark' : 'primaryLight'] ??
+      (dark ? _fallbackAccent : const Color(0xFF1A56C4));
+  var cs = ColorScheme.fromSeed(seedColor: accent, brightness: b);
+  cs = cs.copyWith(
+    primary: accent,
+    onPrimary: dyn?[dark ? 'onPrimaryDark' : 'onPrimaryLight'] ??
+        (dark ? const Color(0xFF0B1B33) : Colors.white),
+    secondary: dyn?[dark ? 'secondaryDark' : 'secondaryLight'] ?? cs.secondary,
+    tertiary: dyn?[dark ? 'tertiaryDark' : 'tertiaryLight'] ?? cs.tertiary,
+    outline: accent.withValues(alpha: dark ? 0.55 : 0.45),
+    outlineVariant: accent.withValues(alpha: dark ? 0.28 : 0.22),
+  );
+  // Black surfaces in dark mode; neutral light surfaces in light mode.
+  final bg = dark ? const Color(0xFF000000) : const Color(0xFFF7F7F8);
+  cs = cs.copyWith(
+    surface: bg,
+    surfaceContainerLowest: dark ? const Color(0xFF000000) : Colors.white,
+    surfaceContainerLow:
+        dark ? const Color(0xFF0A0A0C) : const Color(0xFFF1F1F3),
+    surfaceContainer: dark ? const Color(0xFF101013) : const Color(0xFFECECF0),
+    surfaceContainerHigh:
+        dark ? const Color(0xFF17171C) : const Color(0xFFE4E4EA),
+    surfaceContainerHighest:
+        dark ? const Color(0xFF1E1E24) : const Color(0xFFDCDCE4),
+    onSurface: dark ? Colors.white : const Color(0xFF111114),
+    onSurfaceVariant: dark ? const Color(0xFFB8B8C0) : const Color(0xFF4A4A52),
+  );
   return ThemeData(
     useMaterial3: true,
     colorScheme: cs,
@@ -385,13 +427,21 @@ ThemeData _theme(Brightness b) {
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent),
     sliderTheme: SliderThemeData(
-      activeTrackColor: const Color(0xFFFF3355),
-      inactiveTrackColor: dark ? Colors.white24 : const Color(0x33D81F36),
+      activeTrackColor: accent,
+      inactiveTrackColor:
+          dark ? Colors.white24 : accent.withValues(alpha: 0.25),
       thumbColor: Colors.white,
-      overlayColor: const Color(0x33FF3355),
+      overlayColor: accent.withValues(alpha: 0.22),
       trackHeight: 5,
       thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 9),
       overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: accent),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+          (st) => st.contains(WidgetState.selected) ? cs.onPrimary : null),
+      trackColor: WidgetStateProperty.resolveWith(
+          (st) => st.contains(WidgetState.selected) ? accent : null),
     ),
   );
 }
@@ -426,12 +476,25 @@ class App extends StatelessWidget {
 
 bool isDark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 
-const _red = Color(0xFFE0233C);
-const _redBright = Color(0xFFFF3355);
+/// Accent colour that follows the phone wallpaper (Material You),
+/// or the fixed fallback on older Android.
+Color accentOf(BuildContext c) => Theme.of(c).colorScheme.primary;
 
-/// Red glass look without BackdropFilter blur (the main GPU cost on weak
-/// phones): a translucent red gradient, a bright rim and one soft shadow.
-BoxDecoration glass(bool dark, {double r = 24, bool hi = false}) {
+Color _shade(Color c, double delta) {
+  final h = HSLColor.fromColor(c);
+  return h
+      .withLightness((h.lightness + delta).clamp(0.0, 1.0).toDouble())
+      .toColor();
+}
+
+Color _alpha(Color c, double a) => c.withValues(alpha: a);
+
+/// Black glass look without BackdropFilter blur (the main GPU cost on weak
+/// phones): a near-black gradient, an accent rim that follows the
+/// wallpaper, and one soft shadow.
+BoxDecoration glass(BuildContext context, bool dark,
+    {double r = 24, bool hi = false}) {
+  final a = accentOf(context);
   return BoxDecoration(
     borderRadius: BorderRadius.circular(r),
     gradient: LinearGradient(
@@ -439,22 +502,28 @@ BoxDecoration glass(bool dark, {double r = 24, bool hi = false}) {
       end: Alignment.bottomRight,
       colors: hi
           ? (dark
-              ? const [Color(0x66FF3355), Color(0x40B80F2A), Color(0x265C0514)]
-              : const [Color(0x4DFF3355), Color(0x2EE0233C)])
+              ? [
+                  _alpha(a, 0.30),
+                  const Color(0xFF141418),
+                  const Color(0xFF050506)
+                ]
+              : [_alpha(a, 0.28), _alpha(a, 0.14)])
           : (dark
-              ? const [Color(0x2EFFFFFF), Color(0x17FF8FA3), Color(0x0FFFFFFF)]
-              : const [Color(0xC2FFFFFF), Color(0x8CFFE3E8)]),
+              ? const [Color(0xFF17171B), Color(0xFF0B0B0D), Color(0xFF060607)]
+              : const [Color(0xE6FFFFFF), Color(0xB3F2F2F5)]),
     ),
     border: Border.all(
       color: hi
-          ? const Color(0x73FF8FA3)
-          : (dark ? const Color(0x33FFFFFF) : const Color(0x33D81F36)),
+          ? _alpha(a, dark ? 0.65 : 0.55)
+          : (dark ? _alpha(a, 0.28) : _alpha(a, 0.30)),
       width: hi ? 1.2 : 1,
     ),
     boxShadow: hi
-        ? const [
+        ? [
             BoxShadow(
-                color: Color(0x40000000), blurRadius: 14, offset: Offset(0, 6))
+                color: _alpha(a, 0.22),
+                blurRadius: 16,
+                offset: const Offset(0, 6))
           ]
         : null,
   );
@@ -477,6 +546,7 @@ class LiquidGlassSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = isDark(context);
+    final a = accentOf(context);
     return Container(
       padding: padding,
       decoration: BoxDecoration(
@@ -486,27 +556,19 @@ class LiquidGlassSurface extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: dark
               ? (emphasized
-                  ? const [
-                      Color(0x66FF3355),
-                      Color(0x40B80F2A),
-                      Color(0x265C0514)
+                  ? [
+                      _alpha(a, 0.30),
+                      const Color(0xFF141418),
+                      const Color(0xFF050506)
                     ]
-                  : const [
-                      Color(0x2EFFFFFF),
-                      Color(0x17FF8FA3),
-                      Color(0x0FFFFFFF)
-                    ])
+                  : const [Color(0xFF17171B), Color(0xFF0B0B0D)])
               : (emphasized
-                  ? const [
-                      Color(0xE6FFFFFF),
-                      Color(0x99FFD9DE),
-                      Color(0x66FFB3C0)
-                    ]
-                  : const [Color(0xC2FFFFFF), Color(0x8CFFE3E8)]),
+                  ? [const Color(0xE6FFFFFF), _alpha(a, 0.22), _alpha(a, 0.12)]
+                  : const [Color(0xE6FFFFFF), Color(0xB3F2F2F5)]),
         ),
         border: Border.all(
           width: 1.2,
-          color: dark ? const Color(0x59FFFFFF) : const Color(0x99FFFFFF),
+          color: _alpha(a, dark ? 0.45 : 0.40),
         ),
         boxShadow: const [
           BoxShadow(
@@ -549,16 +611,17 @@ class FastScrollList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = isDark(context);
+    final a = accentOf(context);
     return ScrollbarTheme(
       data: ScrollbarThemeData(
         thumbColor: WidgetStatePropertyAll(
-          dark ? const Color(0xDDFFD9DE) : const Color(0xCCD81F36),
+          _alpha(a, 0.9),
         ),
         trackColor: WidgetStatePropertyAll(
-          dark ? const Color(0x33FFFFFF) : const Color(0x22D81F36),
+          _alpha(a, dark ? 0.22 : 0.16),
         ),
         trackBorderColor: WidgetStatePropertyAll(
-          dark ? const Color(0x33FFFFFF) : const Color(0x22D81F36),
+          _alpha(a, dark ? 0.22 : 0.16),
         ),
         thickness: const WidgetStatePropertyAll(4.5),
         radius: const Radius.circular(12),
@@ -585,6 +648,7 @@ class Backdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = forceDark || isDark(context);
+    final a = accentOf(context);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -595,26 +659,26 @@ class Backdrop extends StatelessWidget {
               end: Alignment.bottomRight,
               colors: dark
                   ? const [
-                      Color(0xFF8F0E24),
-                      Color(0xFF4A0412),
-                      Color(0xFF2A0208),
-                      Color(0xFF6E081A)
+                      Color(0xFF101013),
+                      Color(0xFF050506),
+                      Color(0xFF000000),
+                      Color(0xFF0B0B0E)
                     ]
-                  : const [Color(0xFFFFF1F3), Color(0xFFFFD9DE)],
+                  : const [Color(0xFFF7F7F8), Color(0xFFECECF0)],
               stops: dark ? const [0, 0.38, 0.72, 1] : null,
             ),
           ),
         ),
         if (dark) ...[
-          const Positioned(
+          Positioned(
             top: -110,
             right: -70,
-            child: _Glow(size: 320),
+            child: _Glow(size: 320, color: a),
           ),
-          const Positioned(
+          Positioned(
             bottom: -130,
             left: -80,
-            child: _Glow(size: 340),
+            child: _Glow(size: 340, color: a),
           ),
         ],
         child,
@@ -623,10 +687,11 @@ class Backdrop extends StatelessWidget {
   }
 }
 
-/// Soft red glow (radial gradient only, no blur filter).
+/// Soft accent glow (radial gradient only, no blur filter).
 class _Glow extends StatelessWidget {
   final double size;
-  const _Glow({required this.size});
+  final Color color;
+  const _Glow({required this.size, required this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -634,10 +699,10 @@ class _Glow extends StatelessWidget {
       child: Container(
         width: size,
         height: size,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           shape: BoxShape.circle,
           gradient: RadialGradient(
-            colors: [Color(0x4DFF2E4D), Color(0x00FF2E4D)],
+            colors: [_alpha(color, 0.20), _alpha(color, 0)],
           ),
         ),
       ),
@@ -875,7 +940,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.downloading_rounded, color: _red),
+              leading: Icon(Icons.downloading_rounded,
+                  color: Theme.of(c).colorScheme.primary),
               title: const Text('Aplayer Downloader'),
               subtitle: const Text('تنزيل الملفات الصوتية والمرئية المباشرة'),
               onTap: () {
@@ -921,7 +987,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
       child: Container(
-        decoration: glass(dark, r: 28, hi: dark),
+        decoration: glass(context, dark, r: 28, hi: dark),
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Row(
           children: [
@@ -983,6 +1049,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       Icons.person_outline
     ];
     final dark = isDark(context);
+    final cs = Theme.of(context).colorScheme;
+    final a = cs.primary;
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 2, 14, 8),
       child: LiquidGlassSurface(
@@ -1001,14 +1069,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(24),
                       gradient: tab == i
-                          ? const LinearGradient(
+                          ? LinearGradient(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
-                              colors: [
-                                Color(0xFFFF4D5E),
-                                _red,
-                                Color(0xFF9E0B25)
-                              ],
+                              colors: [_shade(a, 0.10), a, _shade(a, -0.14)],
                             )
                           : null,
                       border: tab == i
@@ -1016,11 +1080,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               color: const Color(0xB3FFFFFF), width: 1.1)
                           : null,
                       boxShadow: tab == i
-                          ? const [
+                          ? [
                               BoxShadow(
-                                  color: Color(0x4DE0233C),
+                                  color: _alpha(a, 0.35),
                                   blurRadius: 12,
-                                  offset: Offset(0, 4))
+                                  offset: const Offset(0, 4))
                             ]
                           : const [],
                     ),
@@ -1030,7 +1094,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         Icon(icons[i],
                             size: 18,
                             color: tab == i
-                                ? Colors.white
+                                ? cs.onPrimary
                                 : (dark ? Colors.white70 : Colors.black54)),
                         const SizedBox(width: 6),
                         Flexible(
@@ -1041,7 +1105,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
                                   color: tab == i
-                                      ? Colors.white
+                                      ? cs.onPrimary
                                       : (dark
                                           ? Colors.white70
                                           : Colors.black54))),
@@ -1076,6 +1140,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               .clamp(0.0, width - segment)
               .toDouble();
           final dark = isDark(context);
+          final cs = Theme.of(context).colorScheme;
+          final a = cs.primary;
 
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -1099,7 +1165,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             onHorizontalDragCancel: () => setState(() => _navDragLeft = null),
             child: Container(
               height: 72,
-              decoration: glass(dark, r: 30, hi: dark),
+              decoration: glass(context, dark, r: 30, hi: dark),
               child: Stack(
                 children: [
                   AnimatedPositioned(
@@ -1114,18 +1180,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     child: Container(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(26),
-                        gradient: const LinearGradient(
+                        gradient: LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: [Color(0xFFFF4D5E), _red, Color(0xFF9E0B25)],
+                          colors: [_shade(a, 0.10), a, _shade(a, -0.14)],
                         ),
                         border: Border.all(
                             color: const Color(0x99FFFFFF), width: 1.1),
-                        boxShadow: const [
+                        boxShadow: [
                           BoxShadow(
-                              color: Color(0x59E0233C),
+                              color: _alpha(a, 0.38),
                               blurRadius: 14,
-                              offset: Offset(0, 4))
+                              offset: const Offset(0, 4))
                         ],
                       ),
                     ),
@@ -1134,7 +1200,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     children: List.generate(3, (i) {
                       final selected = nav == i;
                       final fg = selected
-                          ? Colors.white
+                          ? cs.onPrimary
                           : (dark ? Colors.white70 : Colors.black54);
                       return Expanded(
                         child: Material(
@@ -1319,7 +1385,7 @@ class _SongListViewState extends State<SongListView> {
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: glass(dark, r: 20),
+                    decoration: glass(context, dark, r: 20),
                     child: Text('${list.length} أغنية • $totalText',
                         style: TextStyle(
                             fontSize: 13,
@@ -1331,8 +1397,10 @@ class _SongListViewState extends State<SongListView> {
                     builder: (context, on, _) => on
                         ? FilledButton.icon(
                             style: FilledButton.styleFrom(
-                                backgroundColor: _red,
-                                foregroundColor: Colors.white),
+                                backgroundColor:
+                                    Theme.of(context).colorScheme.primary,
+                                foregroundColor:
+                                    Theme.of(context).colorScheme.onPrimary),
                             onPressed: () => handler
                                 .setShuffleMode(AudioServiceShuffleMode.none),
                             icon:
@@ -1395,19 +1463,19 @@ class SongTile extends StatelessWidget {
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: dark
-                        ? const [Color(0x73FF3355), Color(0x40B80F2A)]
-                        : const [Color(0xFFFFE0E5), Color(0xFFFFC9D2)],
+                        ? [_alpha(cs.primary, 0.38), const Color(0xFF101013)]
+                        : [_alpha(cs.primary, 0.22), _alpha(cs.primary, 0.10)],
                   ),
                   border:
-                      Border.all(color: const Color(0xB3FF5C73), width: 1.3),
-                  boxShadow: const [
+                      Border.all(color: _alpha(cs.primary, 0.75), width: 1.3),
+                  boxShadow: [
                     BoxShadow(
-                        color: Color(0x40E0233C),
+                        color: _alpha(cs.primary, 0.28),
                         blurRadius: 14,
-                        offset: Offset(0, 5))
+                        offset: const Offset(0, 5))
                   ],
                 )
-              : glass(dark, r: 24),
+              : glass(context, dark, r: 24),
           child: InkWell(
             borderRadius: BorderRadius.circular(24),
             onTap: onTap,
@@ -1491,7 +1559,7 @@ class SongMenu extends StatelessWidget {
         ValueListenableBuilder<Set<String>>(
           valueListenable: handler.favs,
           builder: (context, f, _) => f.contains(sid)
-              ? const Icon(Icons.favorite, size: 18, color: Color(0xFFFF4D6D))
+              ? Icon(Icons.favorite, size: 18, color: accentOf(context))
               : const SizedBox.shrink(),
         ),
         PopupMenuButton<String>(
@@ -1533,9 +1601,7 @@ class _EqBarsState extends State<EqBars> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).brightness == Brightness.dark
-        ? Colors.white
-        : Theme.of(context).colorScheme.primary;
+    final color = Theme.of(context).colorScheme.primary;
     return StreamBuilder<bool>(
       stream: handler.playbackState.map((s) => s.playing).distinct(),
       initialData: handler.playbackState.value.playing,
@@ -1619,7 +1685,7 @@ class _ArtistsViewState extends State<ArtistsView> {
             color: Colors.transparent,
             borderRadius: BorderRadius.circular(20),
             child: Ink(
-              decoration: glass(isDark(context), r: 24),
+              decoration: glass(context, isDark(context), r: 24),
               child: InkWell(
                 borderRadius: BorderRadius.circular(24),
                 onTap: () => Navigator.push(
@@ -1630,10 +1696,10 @@ class _ArtistsViewState extends State<ArtistsView> {
                   padding: const EdgeInsets.all(12),
                   child: Row(
                     children: [
-                      const CircleAvatar(
+                      CircleAvatar(
                           radius: 26,
-                          backgroundColor: Color(0x33E0233C),
-                          child: Icon(Icons.person)),
+                          backgroundColor: _alpha(cs.primary, 0.18),
+                          child: Icon(Icons.person, color: cs.primary)),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -1713,11 +1779,14 @@ class _ArtState extends State<Art> {
 
   Widget _ph() {
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
-          colors: [Color(0xFFFF3355), Color(0xFF8F0E24)],
+          colors: [
+            _shade(accentOf(context), 0.06),
+            _shade(accentOf(context), -0.22)
+          ],
         ),
       ),
       child: Icon(Icons.music_note_rounded,
@@ -1774,8 +1843,8 @@ class PlayPause extends StatelessWidget {
           iconSize: size,
           style: filled
               ? IconButton.styleFrom(
-                  backgroundColor: _red,
-                  foregroundColor: Colors.white,
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
                   side: const BorderSide(color: Color(0x66FFFFFF)),
                   padding: EdgeInsets.all(pad))
               : null,
@@ -1784,8 +1853,11 @@ class PlayPause extends StatelessWidget {
               ? SizedBox(
                   width: size * 0.8,
                   height: size * 0.8,
-                  child: const CircularProgressIndicator(
-                      strokeWidth: 3, color: Colors.white))
+                  child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      color: filled
+                          ? Theme.of(context).colorScheme.onPrimary
+                          : Colors.white))
               : Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
         );
       },
@@ -1810,7 +1882,7 @@ class MiniPlayer extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
             child: Ink(
-              decoration: glass(isDark(context), r: 28, hi: true),
+              decoration: glass(context, isDark(context), r: 28, hi: true),
               child: InkWell(
                 borderRadius: BorderRadius.circular(28),
                 onTap: () => openPlayer(context),
@@ -1860,19 +1932,22 @@ class MiniPlayer extends StatelessWidget {
 
 // ───────────────────────── Full player ─────────────────────────
 
-ThemeData playerTheme(ThemeData base) => base.copyWith(
-      iconButtonTheme: IconButtonThemeData(
-          style: IconButton.styleFrom(foregroundColor: Colors.white)),
-      sliderTheme: const SliderThemeData(
-        activeTrackColor: _redBright,
-        inactiveTrackColor: Colors.white24,
-        thumbColor: Colors.white,
-        trackHeight: 4,
-        thumbShape: RoundSliderThumbShape(enabledThumbRadius: 9),
-        overlayColor: Color(0x33FF3355),
-        overlayShape: RoundSliderOverlayShape(overlayRadius: 16),
-      ),
-    );
+ThemeData playerTheme(ThemeData base) {
+  final a = base.colorScheme.primary;
+  return base.copyWith(
+    iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(foregroundColor: Colors.white)),
+    sliderTheme: SliderThemeData(
+      activeTrackColor: a,
+      inactiveTrackColor: Colors.white24,
+      thumbColor: Colors.white,
+      trackHeight: 4,
+      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 9),
+      overlayColor: _alpha(a, 0.22),
+      overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+    ),
+  );
+}
 
 class PlayerPage extends StatelessWidget {
   const PlayerPage({super.key});
@@ -1930,7 +2005,7 @@ class PlayerPage extends StatelessWidget {
     final theme = playerTheme(Theme.of(context));
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF4A0412),
+      backgroundColor: const Color(0xFF0A0A0C),
       builder: (c) => Theme(
         data: theme,
         child: const Padding(
@@ -1942,12 +2017,13 @@ class PlayerPage extends StatelessWidget {
     );
   }
 
-  Widget _action(IconData icon, String label, VoidCallback onTap,
+  Widget _action(
+      BuildContext context, IconData icon, String label, VoidCallback onTap,
       {Color color = Colors.white}) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Ink(
-        decoration: glass(true, r: 22),
+        decoration: glass(context, true, r: 22),
         child: InkWell(
           borderRadius: BorderRadius.circular(22),
           onTap: onTap,
@@ -2006,7 +2082,8 @@ class PlayerPage extends StatelessWidget {
                           child: Column(
                             children: [
                               Container(
-                                decoration: glass(true, r: 28, hi: true),
+                                decoration:
+                                    glass(context, true, r: 28, hi: true),
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 6, vertical: 4),
                                 child: Row(
@@ -2035,22 +2112,22 @@ class PlayerPage extends StatelessWidget {
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(38),
-                                  gradient: const LinearGradient(
+                                  gradient: LinearGradient(
                                     begin: Alignment.topLeft,
                                     end: Alignment.bottomRight,
                                     colors: [
-                                      Color(0x59FFFFFF),
-                                      Color(0x1AFF8FA3)
+                                      const Color(0x33FFFFFF),
+                                      _alpha(accentOf(context), 0.18)
                                     ],
                                   ),
                                   border: Border.all(
-                                      color: const Color(0x66FFFFFF),
+                                      color: _alpha(accentOf(context), 0.55),
                                       width: 1.3),
-                                  boxShadow: const [
+                                  boxShadow: [
                                     BoxShadow(
-                                        color: Color(0x59E0233C),
+                                        color: _alpha(accentOf(context), 0.35),
                                         blurRadius: 30,
-                                        offset: Offset(0, 12))
+                                        offset: const Offset(0, 12))
                                   ],
                                 ),
                                 child: Art(item: it, size: size, radius: 30),
@@ -2089,13 +2166,14 @@ class PlayerPage extends StatelessWidget {
                                           final fav =
                                               f.contains(it.extras!['sid']);
                                           return _action(
+                                            context,
                                             fav
                                                 ? Icons.favorite
                                                 : Icons.favorite_border,
                                             'المفضلة',
                                             () => handler.toggleFav(),
                                             color: fav
-                                                ? const Color(0xFFFF4D6D)
+                                                ? accentOf(context)
                                                 : Colors.white,
                                           );
                                         },
@@ -2105,11 +2183,12 @@ class PlayerPage extends StatelessWidget {
                                       child: ValueListenableBuilder<DateTime?>(
                                         valueListenable: handler.sleepAt,
                                         builder: (context, t, _) => _action(
+                                          context,
                                           Icons.bedtime_outlined,
                                           'مؤقت النوم',
                                           () => _sleepDialog(context),
                                           color: t != null
-                                              ? const Color(0xFFFFB3C0)
+                                              ? accentOf(context)
                                               : Colors.white,
                                         ),
                                       ),
@@ -2118,18 +2197,22 @@ class PlayerPage extends StatelessWidget {
                                       child: ValueListenableBuilder<double>(
                                         valueListenable: handler.speedV,
                                         builder: (context, v, _) => _action(
+                                          context,
                                           Icons.speed,
                                           'السرعة',
                                           () => _speedDialog(context),
                                           color: v != 1.0
-                                              ? const Color(0xFFFFB3C0)
+                                              ? accentOf(context)
                                               : Colors.white,
                                         ),
                                       ),
                                     ),
                                     Expanded(
-                                      child: _action(Icons.volume_up_outlined,
-                                          'الصوت', () => _volumeSheet(context)),
+                                      child: _action(
+                                          context,
+                                          Icons.volume_up_outlined,
+                                          'الصوت',
+                                          () => _volumeSheet(context)),
                                     ),
                                   ],
                                 ),
@@ -2175,7 +2258,8 @@ class PlayerPage extends StatelessWidget {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 16, vertical: 4),
                                 child: Ink(
-                                  decoration: glass(true, r: 20, hi: on),
+                                  decoration:
+                                      glass(context, true, r: 20, hi: on),
                                   child: InkWell(
                                     borderRadius: BorderRadius.circular(20),
                                     onTap: () => handler.jumpTo(idx),
@@ -2350,7 +2434,8 @@ class _SeekBarState extends State<SeekBar> {
 class Controls extends StatelessWidget {
   const Controls({super.key});
 
-  Widget _box(double size, Widget child, {bool on = false}) {
+  Widget _box(BuildContext context, double size, Widget child,
+      {bool on = false}) {
     return Container(
       width: size,
       height: size,
@@ -2360,11 +2445,16 @@ class Controls extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: on
-              ? const [Color(0x80FF3355), Color(0x4DB80F2A)]
-              : const [Color(0x2EFFFFFF), Color(0x14FF8FA3)],
+              ? [
+                  _alpha(accentOf(context), 0.55),
+                  _alpha(accentOf(context), 0.28)
+                ]
+              : const [Color(0xFF17171B), Color(0xFF0B0B0D)],
         ),
         border: Border.all(
-            color: on ? const Color(0x99FF8FA3) : const Color(0x40FFFFFF),
+            color: on
+                ? _alpha(accentOf(context), 0.75)
+                : _alpha(accentOf(context), 0.30),
             width: 1.1),
         boxShadow: const [
           BoxShadow(
@@ -2386,12 +2476,13 @@ class Controls extends StatelessWidget {
             ValueListenableBuilder<bool>(
               valueListenable: handler.shuffleOn,
               builder: (context, on, _) => _box(
+                context,
                 small,
                 IconButton(
                   iconSize: 24,
                   padding: EdgeInsets.zero,
                   style: IconButton.styleFrom(
-                      foregroundColor: on ? Colors.white : Colors.white70),
+                      foregroundColor: on ? accentOf(context) : Colors.white70),
                   icon: const Icon(Icons.shuffle),
                   tooltip: 'التشغيل العشوائي',
                   onPressed: () => handler.setShuffleMode(on
@@ -2402,6 +2493,7 @@ class Controls extends StatelessWidget {
               ),
             ),
             _box(
+              context,
               small,
               IconButton(
                 iconSize: 34,
@@ -2416,21 +2508,28 @@ class Controls extends StatelessWidget {
               height: 84,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: const RadialGradient(
-                  center: Alignment(-0.3, -0.4),
-                  colors: [Color(0xFFFF6B7E), _red, Color(0xFF9E0B25)],
+                gradient: RadialGradient(
+                  center: const Alignment(-0.3, -0.4),
+                  colors: [
+                    _shade(accentOf(context), 0.12),
+                    accentOf(context),
+                    _shade(accentOf(context), -0.16)
+                  ],
                 ),
-                border: Border.all(color: const Color(0x99FFFFFF), width: 1.3),
-                boxShadow: const [
+                border: Border.all(
+                    color: _alpha(accentOf(context), 0.8), width: 1.3),
+                boxShadow: [
                   BoxShadow(
-                      color: Color(0x66E0233C),
+                      color: _alpha(accentOf(context), 0.45),
                       blurRadius: 22,
-                      offset: Offset(0, 8))
+                      offset: const Offset(0, 8))
                 ],
               ),
-              child: const Center(child: PlayPause(size: 46)),
+              child: const Center(
+                  child: PlayPause(size: 46, filled: true, pad: 18)),
             ),
             _box(
+              context,
               small,
               IconButton(
                 iconSize: 34,
@@ -2445,12 +2544,14 @@ class Controls extends StatelessWidget {
               builder: (context, r, _) {
                 final on = r != AudioServiceRepeatMode.none;
                 return _box(
+                  context,
                   small,
                   IconButton(
                     iconSize: 24,
                     padding: EdgeInsets.zero,
                     style: IconButton.styleFrom(
-                        foregroundColor: on ? Colors.white : Colors.white70),
+                        foregroundColor:
+                            on ? accentOf(context) : Colors.white70),
                     icon: Icon(r == AudioServiceRepeatMode.one
                         ? Icons.repeat_one
                         : Icons.repeat),
